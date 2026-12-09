@@ -179,8 +179,12 @@ export default function App() {
                 <div className="answer-meta">
                   <span className="badge badge-muted">{result.engine}</span>
                   <span className="badge badge-muted">{result.latency_ms} ms</span>
+                  {/* Cosine similarity, not the fused rank score. The rank
+                      score is ~1.0 for the top hit of every question ever
+                      asked, so showing it as "top match 99%" put a
+                      confidence next to an answer that had none. */}
                   <span className="badge badge-muted">
-                    top match {(result.top_score * 100).toFixed(0)}%
+                    best passage {(result.top_similarity * 100).toFixed(0)}% similar
                   </span>
                 </div>
               </div>
@@ -215,7 +219,7 @@ export default function App() {
                         </span>
                       </span>
                       <span className="citation-score">
-                        {(citation.score * 100).toFixed(0)}%
+                        {(citation.similarity * 100).toFixed(0)}%
                       </span>
                     </button>
                   ))}
@@ -224,9 +228,23 @@ export default function App() {
 
               {abstained && (
                 <p className="muted small">
-                  The retriever found nothing above the confidence floor
-                  (<code>MIN_SCORE</code>), so the answer engine was never called. Abstaining
-                  beats inventing — the closest passages it did see are listed below.
+                  {result.abstain_reason === "off_subject" ? (
+                    <>
+                      Passages cleared the similarity floor, but none of them
+                      mention what you asked about, so the answer engine was
+                      never called. A high similarity here means the retrieved
+                      text is <em>shaped</em> like the question — not that it
+                      answers it.
+                    </>
+                  ) : (
+                    <>
+                      Nothing in the index came close enough
+                      (<code>MIN_SIMILARITY</code>), so the answer engine was
+                      never called.
+                    </>
+                  )}{" "}
+                  Abstaining beats inventing — the closest passages it did see
+                  are listed below.
                 </p>
               )}
 
@@ -249,7 +267,7 @@ export default function App() {
                         </span>
                       </span>
                       <span className="citation-score">
-                        {(citation.score * 100).toFixed(0)}%
+                        {(citation.similarity * 100).toFixed(0)}%
                       </span>
                     </button>
                   ))}

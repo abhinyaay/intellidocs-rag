@@ -28,6 +28,10 @@ class AskResponse(BaseModel):
     question: str
     answer: str
     engine: str
+    #: Which gate stopped it: nothing_close (gate 1, no passage was near
+    #: enough) or off_subject (gate 2, passages were near but none mentioned
+    #: what was asked). None when an answer was produced.
+    abstain_reason: str | None = None
     citations: list[Citation]
     considered: list[Citation]
     top_score: float

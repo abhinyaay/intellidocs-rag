@@ -14,6 +14,7 @@ export type Citation = {
   char_start: number;
   char_end: number;
   score: number;
+  similarity: number;
   matched_by: string;
 };
 
@@ -21,9 +22,11 @@ export type AskResponse = {
   question: string;
   answer: string;
   engine: string;
+  abstain_reason: string | null;
   citations: Citation[];
   considered: Citation[];
   top_score: number;
+  top_similarity: number;
   latency_ms: number;
 };
 

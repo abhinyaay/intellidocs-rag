@@ -39,6 +39,7 @@ def answer_question(db: Session, question: str, top_k: int | None = None) -> dic
                 "closely enough to answer without guessing."
             ),
             "engine": "abstained",
+            "abstain_reason": "nothing_close",
             "citations": [],
             "considered": [_hit_payload(hit, None) for hit in hits[:3]],
             "top_score": hits[0].score if hits else 0.0,
@@ -68,6 +69,7 @@ def answer_question(db: Session, question: str, top_k: int | None = None) -> dic
                 "answering from them would be guessing."
             ),
             "engine": "abstained",
+            "abstain_reason": "off_subject",
             "citations": [],
             "considered": [_hit_payload(hit, None) for hit in strong[:3]],
             "top_score": strong[0].score,
