@@ -44,7 +44,10 @@ ask: ## Ask one question from the shell:  make ask Q="what are the payment terms
 test: ## Run the API test suite in a container
 	$(COMPOSE) run --rm --no-deps api python -m pytest -q
 
+probe: ## Does it abstain when it should, and answer when it should?
+	@./scripts/probe.sh
+
 health: ## Show what the API thinks it is running
 	@curl -sS http://localhost:8000/health | python3 -m json.tool
 
-.PHONY: help up down clean logs samples seed ask test health
+.PHONY: probe help up down clean logs samples seed ask test health

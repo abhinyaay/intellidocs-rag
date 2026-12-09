@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
@@ -96,10 +96,15 @@ def read_page(document_id: str, page: int, db: Session = Depends(get_db)) -> dic
     }
 
 
-@router.delete("/{document_id}", status_code=204)
-def delete_document(document_id: str, db: Session = Depends(get_db)) -> None:
+# response_class is not decoration. FastAPI builds a response field from the
+# return annotation, and a 204 that declares a body fails an assertion at
+# import time — so this one line is the difference between the API starting
+# and the whole process dying on `from .routers import documents`.
+@router.delete("/{document_id}", status_code=204, response_class=Response)
+def delete_document(document_id: str, db: Session = Depends(get_db)) -> Response:
     document = db.get(Document, document_id)
     if document is None:
         raise HTTPException(404, "document not found")
     db.execute(delete(Document).where(Document.id == document.id))
     db.commit()
+    return Response(status_code=204)

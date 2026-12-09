@@ -39,10 +39,11 @@ it was only given six passages, the marker is stripped and logged
 (`app/llm.py::_validate_markers`). A footnote to a passage that was never
 supplied is a fabrication, and it never reaches the UI.
 
-**3. The system abstains.** If nothing clears the confidence floor
-(`MIN_SCORE`), the answer engine is never called at all. The response says it
-could not find the answer and lists the closest passages it did see. For
-contract and compliance work, a confident wrong answer is worse than no answer.
+**3. The system abstains, behind two gates.** For contract and compliance
+work a confident wrong answer is worse than no answer, and one gate provably
+does not get you there — see [Why abstention needs two gates](#why-abstention-needs-two-gates).
+When it declines, the response says so and lists the closest passages it did
+see, so you can judge for yourself.
 
 ---
 
@@ -144,7 +145,8 @@ Questions worth trying:
          └───────────┬────────────┘
                      │
          ┌───────────▼────────────┐
-         │  answer.py             │   below MIN_SCORE → abstain
+         │  answer.py             │   below MIN_SIMILARITY → abstain
+         │                        │   off-subject         → abstain
          │  llm.py                │   Claude (validated markers)
          │                        │   or extractive (quotes only)
          └───────────┬────────────┘
@@ -163,6 +165,58 @@ genuinely useful when tuning a corpus.
 
 One passage per page is kept. Without that, three overlapping chunks from the
 same page crowd out the second document that held the other half of the answer.
+
+### Why abstention needs two gates
+
+The fused rank score is good for **ordering** and useless as a **confidence**.
+Reciprocal rank fusion is a function of rank alone, so the best of a bad set
+scores exactly as high as the best of a good one — the top hit normalises to
+~1.0 for every question ever asked, including questions about nothing. An
+earlier version thresholded on it, and the gate could not fire.
+
+So gate 1 reads raw cosine similarity instead. That is a real measurement, and
+it is still not enough. Against this corpus:
+
+| | similarities |
+|---|---|
+| answerable | 0.609 0.610 0.643 0.648 0.653 0.665 0.675 0.710 0.711 0.760 |
+| unanswerable | 0.408 0.520 0.597 0.620 0.632 0.637 0.643 **0.644** |
+
+*What is our policy on office pets?* scores **0.644** — above the genuine
+*What are the payment terms?* at 0.610. The populations overlap, so no
+threshold separates them, and one strict enough to reject the pets question
+would throw away real answers.
+
+This is not a weak embedder. *"What is our policy on X"* is shaped like the
+handbook's policy language whatever X is, and a sentence embedding measures
+exactly that shape. **Topic proximity is not answerability.**
+
+Gate 2 therefore asks a different question: does the passage we are about to
+quote actually mention what was asked about? A question's subject words have
+to appear in it — at least half of them, and never fewer than two once a
+question names more than one. One is too few, and the corpus proved it: *office
+pets* matched **office** in a clause about a home office allowance, *reset my
+Kubernetes cluster* matched **reset** in a list of fault codes, *penalty for
+late delivery* matched **late** on an invoice's late fee. Each time the word
+that matched was the common half of the subject and the word that named it was
+absent entirely.
+
+Checked per passage, too. Concatenating the whole retrieved set and searching
+that was the obvious implementation and far too permissive: across a dozen
+chunks some stray word matches almost anything. Evidence for a claim is one
+passage that supports it, not a bag of words assembled from four documents.
+
+```bash
+make probe        # 17 cases, both directions
+```
+
+**What it costs.** The gate is lexical, so it cannot see through synonyms.
+*"What interest is charged on overdue amounts?"* is answered by clause 3.4 —
+which says *accrue* and *past due* — and gets an abstention. `make probe`
+reports that case rather than hiding it, because the same strictness is what
+rejects the four questions above that outscore real ones. Scoring the question
+against individual sentences with the embedder, rather than against whole
+chunks lexically, is the fix and is a larger change than this gate.
 
 ### Chunking
 
@@ -225,7 +279,7 @@ Everything is in `.env` (see `.env.example`). The ones worth touching:
 | Variable | Default | Effect |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | *(empty)* | Empty = free extractive engine. Set = Claude writes the answer |
-| `MIN_SCORE` | `0.25` | Confidence floor. Raise it to abstain more readily |
+| `MIN_SIMILARITY` | `0.42` | Gate 1: raw cosine floor. Never the fused rank score — that is ~1.0 for the top hit of every question |
 | `TOP_K` | `6` | Passages passed to the answer engine |
 | `CHUNK_TOKENS` / `CHUNK_OVERLAP` | `320` / `60` | Chunk size. Smaller = sharper citations, more of them |
 | `OCR_MIN_CHARS` | `120` | A page with less extracted text than this is re-read with OCR |

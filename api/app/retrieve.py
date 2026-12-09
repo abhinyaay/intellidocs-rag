@@ -29,7 +29,13 @@ class Hit:
     char_end: int
     section: str | None
     text: str
+    #: Fused reciprocal rank, normalised to 0..1. Good for ORDERING and
+    #: useless as a confidence: it is a function of rank alone, so the best
+    #: of a bad set scores exactly as high as the best of a good one.
     score: float
+    #: Raw cosine similarity against the question. This is the one that can
+    #: say "nothing here is close", so this is the one abstention reads.
+    similarity: float = 0.0
     vector_rank: int | None = None
     keyword_rank: int | None = None
 
@@ -44,14 +50,14 @@ _SELECT = """
            c.char_end          AS char_end,
            c.section           AS section,
            c.text              AS text,
-           {score}             AS score
+           {score}             AS score,
+           1 - (c.embedding <=> CAST(:vec AS vector)) AS similarity
     FROM chunks c
     JOIN documents d ON d.id = c.document_id
 """
 
 
-def _vector_search(db: Session, question: str, limit: int) -> list[dict]:
-    vector = embed_one(question)
+def _vector_search(db: Session, vector, limit: int) -> list[dict]:
     query = sql(
         _SELECT.format(score="1 - (c.embedding <=> CAST(:vec AS vector))")
         + " ORDER BY c.embedding <=> CAST(:vec AS vector) LIMIT :limit"
@@ -60,7 +66,13 @@ def _vector_search(db: Session, question: str, limit: int) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def _keyword_search(db: Session, question: str, limit: int) -> list[dict]:
+def _keyword_search(db: Session, question: str, vector, limit: int) -> list[dict]:
+    """Lexical hits, carrying their real cosine similarity too.
+
+    A chunk found only by full-text search still needs an honest similarity,
+    or a keyword hit on a stray token walks straight past the abstention
+    floor with no evidence behind it.
+    """
     query = sql(
         _SELECT.format(
             score="ts_rank(to_tsvector('english', c.text), websearch_to_tsquery('english', :q))"
@@ -71,7 +83,9 @@ def _keyword_search(db: Session, question: str, limit: int) -> list[dict]:
         LIMIT :limit
         """
     )
-    rows = db.execute(query, {"q": question, "limit": limit}).mappings().all()
+    rows = db.execute(
+        query, {"q": question, "vec": str(vector), "limit": limit}
+    ).mappings().all()
     return [dict(row) for row in rows]
 
 
@@ -80,8 +94,9 @@ def search(db: Session, question: str, top_k: int | None = None) -> list[Hit]:
     top_k = top_k or settings.top_k
     pool = max(top_k * 3, 12)
 
-    vector_rows = _vector_search(db, question, pool)
-    keyword_rows = _keyword_search(db, question, pool)
+    vector = embed_one(question)
+    vector_rows = _vector_search(db, vector, pool)
+    keyword_rows = _keyword_search(db, question, vector, pool)
 
     merged: dict[str, dict] = {}
     fused: dict[str, float] = {}
@@ -100,8 +115,10 @@ def search(db: Session, question: str, top_k: int | None = None) -> list[Hit]:
         keyword_rank[key] = rank
         fused[key] = fused.get(key, 0.0) + 1.0 / (RRF_K + rank)
 
-    # Map fused scores onto 0..1 so the UI can show a meaningful confidence and
-    # MIN_SCORE stays comparable across questions.
+    # Map fused scores onto 0..1 so the UI has a stable number to sort and
+    # display. NOT a confidence, and nothing thresholds on it: reciprocal rank
+    # fusion is a function of rank, so the top hit lands at ~1.0 for every
+    # question ever asked. Abstention reads `similarity` instead.
     if fused:
         ceiling = 2.0 / (RRF_K + 1)
         normalised = {key: min(value / ceiling, 1.0) for key, value in fused.items()}
@@ -120,6 +137,7 @@ def search(db: Session, question: str, top_k: int | None = None) -> list[Hit]:
             section=row["section"],
             text=row["text"],
             score=round(normalised.get(key, 0.0), 4),
+            similarity=round(float(row["similarity"]), 4),
             vector_rank=vector_rank.get(key),
             keyword_rank=keyword_rank.get(key),
         )

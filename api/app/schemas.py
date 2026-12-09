@@ -20,6 +20,7 @@ class Citation(BaseModel):
     char_start: int
     char_end: int
     score: float
+    similarity: float = 0.0
     matched_by: str
 
 
@@ -30,6 +31,7 @@ class AskResponse(BaseModel):
     citations: list[Citation]
     considered: list[Citation]
     top_score: float
+    top_similarity: float = 0.0
     latency_ms: int
 
 

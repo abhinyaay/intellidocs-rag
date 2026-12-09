@@ -18,7 +18,11 @@ class Settings(BaseSettings):
     chunk_tokens: int = 320
     chunk_overlap: int = 60
     top_k: int = 6
-    min_score: float = 0.25
+    #: Abstention floor, on raw cosine similarity — never on the fused rank
+    #: score, which is a function of rank and so is ~1.0 for the top hit of
+    #: every question ever asked, including questions about nothing.
+    #: Measured, not guessed: see the table in the README.
+    min_similarity: float = 0.42
 
     ocr_min_chars: int = 120
 
