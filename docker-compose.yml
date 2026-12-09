@@ -1,0 +1,48 @@
+name: intellidocs
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-intellidocs}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-intellidocs}
+      POSTGRES_DB: ${POSTGRES_DB:-intellidocs}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-intellidocs} -d ${POSTGRES_DB:-intellidocs}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-intellidocs}:${POSTGRES_PASSWORD:-intellidocs}@db:5432/${POSTGRES_DB:-intellidocs}
+    volumes:
+      # Keeps the embedding model between restarts so only the first boot
+      # pays the download.
+      - model-cache:/model-cache
+      - ./samples:/samples:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  web:
+    build: ./web
+    environment:
+      VITE_API_URL: http://localhost:8000
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
+
+volumes:
+  db-data:
+  model-cache:
